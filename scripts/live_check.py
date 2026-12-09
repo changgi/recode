@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""라이브 실조작 검증 — https://changgi.github.io/hygro/ 에서 직접 눌러 확인한다.
+"""라이브 실조작 검증 — https://changgi.github.io/recode/ 에서 직접 눌러 확인한다.
 
 사용법: python3 scripts/live_check.py [URL]
 """
@@ -23,7 +23,7 @@ HANGUL = re.compile(r"[\uac00-\ud7af]")
 
 
 def main() -> int:
-    url = (sys.argv[1] if len(sys.argv) > 1 else "https://changgi.github.io/hygro/").rstrip("/") + "/"
+    url = (sys.argv[1] if len(sys.argv) > 1 else "https://changgi.github.io/recode/").rstrip("/") + "/"
     results: list[tuple[str, bool, str]] = []
     errors: list[str] = []
 
@@ -38,51 +38,66 @@ def main() -> int:
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda e: errors.append(str(e)))
         resp = page.goto(url, wait_until="load")
-        page.wait_for_function("document.querySelector('#score').textContent.trim() !== '—'", timeout=30000)
+        page.wait_for_function("document.querySelector('#score').textContent.trim() !== '—'", timeout=45000)
+
         check("HTTP 200", resp is not None and resp.status == 200, str(resp.status if resp else "none"))
         check("h1 하나", page.locator("h1").count() == 1)
-        check("표본 점수 62.1", abs(float(page.inner_text("#score")) - 62.1) < 0.05, page.inner_text("#score"))
-        check("등급 D", page.inner_text("#grade") == "D", page.inner_text("#grade"))
-        check("서고 2행", page.locator("#zone-table tbody tr").count() == 2)
-        check("범위 막대 2줄", page.locator("#temp-range .range-row").count() == 2)
-        check("흐름 선 2개", page.locator("#trend-rh svg polyline").count() == 2)
-        check("발견 4건", page.locator("#findings li").count() == 4, str(page.locator("#findings li").count()))
-        page.click("#sample-clean")
-        page.wait_for_function("document.querySelector('#score').textContent.trim() === '99.2'", timeout=20000)
-        page.wait_for_selector("#findings .finding--empty", timeout=10000)
-        check("잘 관리된 달 99.2", page.inner_text("#score") == "99.2")
-        check("A+ 등급", page.inner_text("#grade") == "A+")
-        page.click("#sample-busy-2")
-        page.wait_for_function("document.querySelector('#score').textContent.trim() === '62.1'", timeout=20000)
-        page.click('.seg[data-sev="high"]')
-        page.wait_for_timeout(200)
-        check("심각도 필터 4건", page.locator("#findings li").count() == 4, str(page.locator("#findings li").count()))
-        page.click('.seg[data-sev="all"]')
+        check("표본 87.9", abs(float(page.inner_text("#score")) - 87.9) < 0.05, page.inner_text("#score"))
+        check("등급 B", page.inner_text("#grade") == "B", page.inner_text("#grade"))
+        check("발견 3건", page.locator("#findings li").count() == 3, str(page.locator("#findings li").count()))
+        check("줄 7행", page.locator("#line-table tbody tr").count() == 7, str(page.locator("#line-table tbody tr").count()))
+        fixed = page.input_value("#fixed-text")
+        check("복원문 한글", "기록관리 교육 운영 계획" in fixed, fixed[:26])
+        check("7번째 줄 비움", fixed.split("\n")[6].strip() == "", repr(fixed.split("\n")[6][:16]))
+
+        page.click("#sample-web")
+        page.wait_for_function("document.querySelector('#score').textContent.trim() === '98.5'", timeout=20000)
+        check("웹 표본 98.5 A+", page.inner_text("#score") == "98.5" and page.inner_text("#grade") == "A+", page.inner_text("#score"))
+        page.click("#sample-lost")
+        page.wait_for_function("document.querySelector('#score').textContent.trim() === '0.6'", timeout=20000)
+        check("손실 표본 0.6 F", page.inner_text("#score") == "0.6" and page.inner_text("#grade") == "F", page.inner_text("#score"))
+
+        page.fill("#doc-text", "\u00ed\u0095\u009c\u00ea\u00b8\u0080 \u00ea\u00b8\u00b0\u00eb\u00a1\u009d\u00ea\u00b4\u0080\u00eb\u00a6\u00ac")
+        page.click("#run-btn")
+        page.wait_for_timeout(400)
+        check("직접 입력 복원", page.input_value("#fixed-text") == "한글 기록관리", page.input_value("#fixed-text"))
+
+        page.click("#sample-doc-2")
+        page.wait_for_function("document.querySelector('#score').textContent.trim() === '87.9'", timeout=20000)
         with page.expect_download(timeout=20000) as dl:
-            page.click("#export-md")
-        check("Markdown 내려받기", dl.value.suggested_filename.endswith(".md"), dl.value.suggested_filename)
-        with page.expect_download(timeout=20000) as dl2:
             page.click("#export-csv")
-        check("CSV 내려받기", dl2.value.suggested_filename.endswith(".csv"), dl2.value.suggested_filename)
+        check("CSV 내려받기", dl.value.suggested_filename.endswith(".csv"), dl.value.suggested_filename)
+        with page.expect_download(timeout=20000) as dl2:
+            page.click("#export-bom")
+        check("BOM 내려받기", dl2.value.suggested_filename.endswith(".txt"), dl2.value.suggested_filename)
+        page.click("#copy-report")
+        page.wait_for_timeout(300)
 
-        page2 = ctx.new_page()
+        en = ctx.new_page()
         err2: list[str] = []
-        page2.on("console", lambda m: err2.append(m.text) if m.type == "error" else None)
-        page2.on("pageerror", lambda e: err2.append(str(e)))
-        page2.goto(url + "?lang=en", wait_until="load")
-        page2.wait_for_function("document.querySelector('#score').textContent.trim() !== '—'", timeout=30000)
-        body = page2.inner_text("body")
-        ratio = len(HANGUL.findall(body)) / max(1, len(re.findall(r"[A-Za-z\uac00-\ud7af]", body)))
-        check("영문판 한글 0.000", ratio < 0.001, f"{ratio:.4f}")
-        check("영문판 점수 62.1", abs(float(page2.inner_text("#score")) - 62.1) < 0.05, page2.inner_text("#score"))
-        check("영문판 콘솔 0", len(err2) == 0, "; ".join(err2[:2]))
+        en.on("console", lambda m: err2.append(m.text) if m.type == "error" else None)
+        en.on("pageerror", lambda e: err2.append(str(e)))
+        en.goto(url + "?lang=en", wait_until="load")
+        en.wait_for_function("document.querySelector('#score').textContent.trim() !== '—'", timeout=45000)
+        check("영문 html lang", en.evaluate("document.documentElement.lang") == "en", en.evaluate("document.documentElement.lang"))
+        chrome = en.evaluate("""() => {
+            const clone = document.body.cloneNode(true);
+            clone.querySelectorAll('textarea,pre,noscript,script,style,td.line-sample').forEach(el => el.remove());
+            return clone.innerText;
+        }""")
+        ratio = len(HANGUL.findall(chrome)) / max(1, len(re.findall(r"[A-Za-z\uac00-\ud7af]", chrome)))
+        check("영문 UI 한글 0.1% 미만", ratio < 0.001, f"{ratio:.4f}")
+        check("영문 표본 87.9", en.inner_text("#score") == "87.9", en.inner_text("#score"))
+        check("영문 콘솔 0", len(err2) == 0, "; ".join(err2[:2]))
+        en.close()
 
-        m = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
-        mp = m.new_page()
+        mob = b.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        mp = mob.new_page()
         mp.goto(url, wait_until="load")
-        mp.wait_for_timeout(1200)
+        mp.wait_for_function("document.querySelector('#score').textContent.trim() !== '—'", timeout=45000)
         over = mp.evaluate("() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth")
-        check("390px 넘침 0", over <= 0, f"{over}px")
+        check("390 넘침 0", over <= 0, f"{over}px")
+        mob.close()
         b.close()
 
     check("콘솔 오류 0", len([e for e in errors if "favicon" not in e.lower()]) == 0, "; ".join(errors[:3]))

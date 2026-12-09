@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Recode — 깨진 한글을 되살린다</title>
+<meta name="description" content="깨진 한글을 붙여넣으면 손상 유형(UTF-8·EUC-KR·서유럽 문자셋)을 가리고, 되살릴 수 있는 글자는 UTF-8로 되돌리며, 되돌릴 수 없는 손실은 그 줄만 짚습니다. 글은 브라우저를 떠나지 않습니다.">
+<link rel="canonical" href="https://changgi.github.io/recode/">
+<meta name="theme-color" content="#f5f2e9">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Recode">
+<meta property="og:title" content="깨진 한글, 어디서 어긋났는지부터">
+<meta property="og:description" content="손상 유형을 가리고 되살릴 수 있는 글자는 UTF-8로. 되돌릴 수 없는 손실은 숨기지 않습니다.">
+<meta property="og:url" content="https://changgi.github.io/recode/">
+<meta property="og:image" content="https://changgi.github.io/recode/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Recode 화면 — 깨진 줄과 복원된 줄, 복원 88.7점 B 판정">
+<meta property="og:locale" content="ko_KR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Recode — 깨진 한글을 되살린다">
+<meta name="twitter:description" content="손상 유형·복원 가능성·줄별 상태를 한 화면에서. 브라우저 안에서만.">
+<meta name="twitter:image" content="https://changgi.github.io/recode/og.png">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="assets/app.css" as="style">
+<link rel="stylesheet" href="assets/app.css">
+<script src="i18n.js" data-base="ko" data-slot=".topbar__inner" data-ink="dark" defer></script>
+<style>
+  :focus-visible { outline: 2px solid #a13f26; outline-offset: 2px; }
+  a, button, input, select, textarea, summary, [role="button"] { touch-action: manipulation; }
+  html { overflow-x: clip; }
+  textarea { width: 100%; max-width: 100%; }
+  .line-sample { font-family: var(--sans); font-size: 13px; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .split h4 { margin: 0 0 6px; font-size: 13px; letter-spacing: .04em; color: var(--faint); text-transform: uppercase; }
+  .split pre { margin: 0; padding: 12px 14px; background: var(--card); border: 1px solid var(--rule); border-radius: 8px; font: 13px/1.65 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; }
+  @media (max-width: 780px) { .split { grid-template-columns: 1fr; } }
+  @media print { .topbar, .hero .cta-row, .toolbar, .segmented, .skip { display: none; } }
+</style>
+<script id="lang-boot">
+/* 언어를 첫 페인트 전에 정한다 — ?lang → localStorage → 시간대·브라우저 언어. */
+(function () {
+  try {
+    var p = new URLSearchParams(location.search).get('lang');
+    var s = null;
+    try { s = localStorage.getItem('i18n-lang'); } catch (e) {}
+    var l = (p === 'en' || p === 'ko') ? p : (s === 'en' || s === 'ko') ? s :
+      ((Intl.DateTimeFormat().resolvedOptions().timeZone === 'Asia/Seoul' ||
+        String(navigator.language || '').toLowerCase().indexOf('ko') === 0) ? 'ko' : 'en');
+    document.documentElement.lang = l;
+    document.documentElement.setAttribute('data-lang', l);
+    document.documentElement.setAttribute('data-i18n-source', (p === 'en' || p === 'ko') ? 'url' : (s ? 'stored' : 'auto'));
+  } catch (e) {}
+})();
+</script>
+</head>
+<body>
+
+<a class="skip" href="#input">글 넣기로 바로 가기</a>
+
+<header class="topbar">
+  <div class="wrap topbar__inner">
+    <a class="brand" href="./" aria-label="Recode 홈">
+      <span class="brand__mark" aria-hidden="true">RC</span>
+      <span class="brand__name"><b>Recode</b><span>깨진 글 복원 판정</span></span>
+    </a>
+    <nav class="topnav" aria-label="주요 섹션">
+      <a href="#input">글</a>
+      <a href="#scorecard">판정</a>
+      <a href="#lines">줄별</a>
+      <a href="#fixed">복원문</a>
+      <a href="#fixes">할 일</a>
+      <a href="#report">보고서</a>
+      <a href="#method">규칙</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section class="hero" aria-labelledby="hero-title">
+  <div class="wrap hero__grid">
+    <div>
+      <p class="eyebrow">Bytes, one look</p>
+      <h1 id="hero-title">깨진 한글,<br>어디서 어긋났는지부터</h1>
+      <p class="lede">웹에서 복사한 글, 옛 파일, 메신저로 온 문장 — 한글이 깨지는 모습은 몇 가지로 나뉩니다. Recode는 글자와 바이트를 되짚어 손상 유형을 가리고, 되살릴 수 있는 글자는 UTF-8로 되돌려 내려 줍니다. 되살릴 수 없는 손실은 숨기지 않고 그 줄만 짚습니다. 붙여넣은 글은 브라우저를 떠나지 않습니다.</p>
+      <div class="cta-row">
+        <button class="btn" id="sample-doc" type="button">표본으로 판정하기</button>
+        <a class="btn ghost" href="#input">내 글 넣기</a>
+        <a class="btn ghost" href="#method">판정 기준</a>
+      </div>
+      <ul class="proof">
+        <li><b>3</b><span>손상 유형</span></li>
+        <li><b>7</b><span>줄별 확인</span></li>
+        <li><b>UTF-8</b><span>내보내기</span></li>
+        <li><b>0</b><span>전송</span></li>
+      </ul>
+    </div>
+
+    <div class="specimen" aria-label="표본 복원 요약">
+      <div class="specimen__head">
+        <b>표본 · 교육 운영 계획(안)</b>
+        <span>7줄 · 421자</span>
+      </div>
+      <div class="specimen__body">
+        <div class="specimen__best">
+          <span class="grade">B</span>
+          <span class="specimen__num">87.9</span>
+          <span class="specimen__unit">/ 100<br>6줄 복원 · 1줄 손실</span>
+        </div>
+        <ul class="axis-mini" aria-label="네 축">
+          <li data-on="1"><i></i>복원 가능</li>
+          <li data-on="1"><i></i>한국어다움</li>
+          <li data-on="1"><i></i>손실 없음</li>
+          <li data-on="0"><i></i>줄 정합</li>
+        </ul>
+        <table class="mini">
+          <thead><tr><th>줄</th><th>읽은 것</th><th>복원</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>2026³â ±â·Ï°ü¸® …</td><td>2026년 기록관리 …</td></tr>
+            <tr><td>2</td><td>1. ¸ñÀû …</td><td>1. 목적 …</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="specimen__foot"><span>서유럽 문자셋 <b>6줄</b></span><span>손실 <b>1줄</b></span><span>전송 <b>0</b></span></div>
+    </div>
+  </div>
+</section>
+
+<section id="input" class="sec" aria-labelledby="input-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">01 — 글</p>
+      <h2 id="input-title">깨진 글을 그대로 붙여넣으세요</h2>
+      <p class="sec__lede">고치지 말고 그대로 넣는 편이 낫습니다. 글자 모양과 바이트를 함께 보기 때문에, 손상 유형과 되살릴 수 있는 범위를 가릴 수 있습니다. 파일은 BOM·UTF-8·EUC-KR 순으로 읽어 봅니다.</p>
+    </div>
+
+    <div class="panel">
+      <div class="panel__head">
+        <h3>깨진 글</h3>
+        <span class="panel__note" id="input-status">—</span>
+      </div>
+      <div class="toolbar">
+        <label class="file"><input type="file" id="file-input" accept=".txt,.csv,.tsv,.md,.html,.json,text/plain,text/csv"><span>파일 고르기</span></label>
+        <button class="btn small ghost" id="sample-doc-2" type="button">표본 — 옛 문서(손실 섞임)</button>
+        <button class="btn small ghost" id="sample-web" type="button">표본 — 웹에서 복사한 글</button>
+        <button class="btn small ghost" id="sample-lost" type="button">표본 — 손실된 글</button>
+        <div class="toolbar__right">
+          <button class="btn small" id="run-btn" type="button">판정하기</button>
+          <button class="btn small ghost" id="clear-btn" type="button">비우기</button>
+        </div>
+      </div>
+      <label class="visually-hidden" for="doc-text">깨진 글</label>
+      <textarea id="doc-text" cols="120" rows="10" spellcheck="false"></textarea>
+      <p class="hint" id="input-hint">붙여넣은 글과 고른 파일은 전송되지 않습니다. 파일은 5MB까지 읽고, 그보다 크면 필요한 줄만 잘라 붙여넣어 주세요.</p>
+    </div>
+  </div>
+</section>
+
+<section id="scorecard" class="sec sec--alt" aria-labelledby="score-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">02 — 판정</p>
+      <h2 id="score-title">무엇이, 얼마나 어긋났나</h2>
+      <p class="sec__lede">점수는 네 축의 합입니다. 점수와 별도로, 이 글만으로는 알 수 없는 것(원본 파일의 바이트, 복원 뒤 문장이 원문과 같은지)을 늘 함께 적습니다.</p>
+    </div>
+
+    <div class="score-grid">
+      <div class="panel score-panel">
+        <div class="panel__head"><h3>복원 점수</h3><span class="panel__note" id="score-note">—</span></div>
+        <div class="score-big">
+          <span class="grade grade--lg" id="grade">—</span>
+          <span class="score-num" id="score">—</span>
+          <span class="score-unit">/ 100</span>
+        </div>
+        <div class="gate" id="gate">—</div>
+        <ul class="counts">
+          <li><b id="c-high">0</b><span>높음</span></li>
+          <li><b id="c-med">0</b><span>보통</span></li>
+          <li><b id="c-low">0</b><span>낮음</span></li>
+        </ul>
+      </div>
+
+      <div class="panel">
+        <div class="panel__head"><h3>네 축</h3><span class="panel__note" id="axes-note">—</span></div>
+        <div class="axes" id="axis-bars"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel__head">
+        <h3>발견한 것</h3>
+        <div class="segmented" role="group" aria-label="심각도 필터">
+          <button class="seg" data-sev="all" aria-pressed="true" type="button">전체</button>
+          <button class="seg" data-sev="high" aria-pressed="false" type="button">높음</button>
+          <button class="seg" data-sev="med" aria-pressed="false" type="button">보통</button>
+          <button class="seg" data-sev="low" aria-pressed="false" type="button">낮음</button>
+        </div>
+      </div>
+      <ul class="findings" id="findings" aria-live="polite"></ul>
+    </div>
+  </div>
+</section>
+
+<section id="lines" class="sec" aria-labelledby="lines-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">03 — 줄별</p>
+      <h2 id="lines-title">어느 줄이, 무엇 때문에</h2>
+      <p class="sec__lede">한 문서에 손상이 섞여 있을 수 있습니다. 줄마다 읽은 유형과 되살린 결과를 나란히 두고, 되살리지 못한 줄은 비워 둡니다. 빈 줄은 실패가 아니라 원본이 있어야 하는 자리입니다.</p>
+    </div>
+
+    <div class="panel">
+      <div class="panel__head">
+        <h3>줄별 상태</h3>
+        <span class="panel__note" id="lines-note">—</span>
+      </div>
+      <div class="table-scroll">
+        <table class="grid" id="line-table">
+          <thead><tr><th>줄</th><th>상태</th><th>글자</th><th>손상</th><th>복원</th><th>읽은 것</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="fixed" class="sec sec--alt" aria-labelledby="fixed-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">04 — 복원문</p>
+      <h2 id="fixed-title">되살린 글은 고쳐 쓸 수 있게</h2>
+      <p class="sec__lede">복원문은 편집할 수 있습니다. 빈 줄은 되살리지 못한 자리이니 원본과 대조해 채우세요. 내려받기는 UTF-8로 하며, 필요하면 BOM을 붙여 엑셀에서 바로 열리게 합니다.</p>
+    </div>
+
+    <div class="panel">
+      <div class="panel__head">
+        <h3>복원문</h3>
+        <span class="panel__note" id="fixed-note">—</span>
+      </div>
+      <div class="split">
+        <div>
+          <h4>읽은 것</h4>
+          <pre id="src-preview" aria-live="polite">—</pre>
+        </div>
+        <div>
+          <h4>되살린 것</h4>
+          <pre id="fixed-preview" aria-live="polite">—</pre>
+        </div>
+      </div>
+      <label class="visually-hidden" for="fixed-text">복원문</label>
+      <textarea id="fixed-text" cols="120" rows="8" spellcheck="false" aria-describedby="fixed-hint"></textarea>
+      <div class="toolbar toolbar--after">
+        <button class="btn small ghost" id="copy-fixed" type="button">복사</button>
+        <button class="btn small ghost" id="export-utf8" type="button">UTF-8로 저장</button>
+        <button class="btn small ghost" id="export-bom" type="button">UTF-8 BOM으로 저장</button>
+        <button class="btn small ghost" id="rejudge" type="button">복원문 다시 판정</button>
+      </div>
+      <p class="hint" id="fixed-hint" aria-live="polite">복원하지 못한 줄은 빈 줄로 남습니다. 복원 뒤에도 사람이 문장을 읽어 확인해야 합니다.</p>
+    </div>
+  </div>
+</section>
+
+<section id="fixes" class="sec" aria-labelledby="fixes-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">05 — 할 일</p>
+      <h2 id="fixes-title">이 순서로 손대세요</h2>
+      <p class="sec__lede">점수를 가장 많이 잃은 축부터 정합니다. 복원이 끝나면 무엇을 원본과 대조할지 함께 남깁니다.</p>
+    </div>
+    <div class="fixes" id="fix-cards"></div>
+    <div class="panel">
+      <div class="panel__head"><h3>확인 목록</h3><span class="panel__note" id="fix-note">—</span></div>
+      <ol class="report" id="fix-list"></ol>
+    </div>
+  </div>
+</section>
+
+<section id="report" class="sec sec--alt" aria-labelledby="report-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">06 — 보고서</p>
+      <h2 id="report-title">숫자에 조건을 붙여</h2>
+      <p class="sec__lede">문장마다 그 숫자가 나온 조건(줄 수·손상 유형·복원 범위)을 함께 적습니다. 이 보고서는 원문과 같다는 판정이 아니라, 어디를 확인할지 남기는 기록입니다.</p>
+    </div>
+    <div class="panel">
+      <ol class="report" id="report-body"></ol>
+      <div class="toolbar">
+        <button class="btn small ghost" id="copy-report" type="button">문장 복사</button>
+        <button class="btn small ghost" id="export-md" type="button">Markdown 저장</button>
+        <button class="btn small ghost" id="export-csv" type="button">CSV 저장</button>
+        <button class="btn small ghost" id="print-report" type="button">인쇄 · PDF</button>
+      </div>
+      <p class="hint" id="report-status" aria-live="polite"></p>
+    </div>
+  </div>
+</section>
+
+<section id="method" class="sec" aria-labelledby="method-title">
+  <div class="wrap">
+    <div class="sec__head">
+      <p class="sec__num">07 — 규칙</p>
+      <h2 id="method-title">무엇을 보고, 무엇은 보지 않는가</h2>
+    </div>
+
+    <div class="method">
+      <div class="mcard">
+        <span class="mnum">RULE 1</span>
+        <h3>글자 모양이 아니라 바이트를 본다</h3>
+        <p>한글이 깨지는 까닭은 대개 문자셋을 잘못 짚은 것입니다. UTF-8을 서유럽 문자셋이나 EUC-KR로 읽으면 글자 모양이 무너지지만 바이트는 남아 있습니다. Recode는 그 바이트를 되짚어 UTF-8로, 또는 EUC-KR로 다시 읽어 봅니다.</p>
+      </div>
+      <div class="mcard">
+        <span class="mnum">RULE 2</span>
+        <h3>되살릴 수 없는 것은 되살렸다고 하지 않는다</h3>
+        <p>EUC-KR을 UTF-8로 읽으면 짝이 맞지 않는 바이트가 버려지고 그 자리에 대체 문자()가 남습니다. 버려진 바이트는 글 안에 없으므로 어떤 도구도 되살릴 수 없습니다. Recode는 그 줄을 손실로 표시하고 원본 파일을 요구합니다.</p>
+      </div>
+      <div class="mcard">
+        <span class="mnum">RULE 3</span>
+        <h3>붙여넣은 글은 남지 않는다</h3>
+        <p>판정은 브라우저 안에서만 합니다. 글을 저장하거나 어디로 보내지 않으며, 내려받는 복원문·보고서는 사용자가 직접 저장할 때만 만들어집니다. 표본은 모두 가상 기관의 가상 문서입니다.</p>
+      </div>
+    </div>
+
+    <div class="note">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1d3b34" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+      <p>복원은 글자 단위로만 합니다. 낱말·문장이 원문과 같은지는 확인하지 못하고, 표·각주·서식은 붙여넣는 과정에서 이미 사라졌을 수 있습니다. 복원 점수는 이 도구의 기준이며 원문 대조를 대신하지 않습니다.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <strong>Recode</strong>
+        <p>깨진 한글의 손상 유형을 가리고, 되살릴 수 있는 글자는 UTF-8로 되돌리며, 되살릴 수 없는 손실은 줄 단위로 남기는 정적 페이지입니다. 글을 저장하거나 어디로 보내지 않습니다.</p>
+      </div>
+      <nav class="foot-links" aria-label="바닥글 링크">
+        <a href="https://github.com/changgi/recode">GitHub 저장소</a>
+        <a href="https://github.com/changgi/recode/blob/main/README.md">사용 안내</a>
+        <a href="https://github.com/changgi/recode/blob/main/LICENSE">MIT 라이선스</a>
+        <a href="#method">판정 기준</a>
+        <a href="https://changgi.archives.ai.kr/">만든 사람</a>
+      </nav>
+    </div>
+    <div class="foot-bottom">
+      <span>© 2026 송창기 · MIT License · 개인정보 처리 없음(no server)</span>
+      <span>버전 <code>v1.0.0</code> · 외부 CDN 0 · 정적 페이지</span>
+    </div>
+  </div>
+</footer>
+
+<noscript>
+  <p style="padding:16px;background:#f8e7dd;color:#6f2f10">이 도구는 브라우저에서 글을 읽습니다. JavaScript를 켜 주세요.</p>
+</noscript>
+
+<script type="module" src="assets/app.js?v=20261209a"></script>
+</body>
+</html>

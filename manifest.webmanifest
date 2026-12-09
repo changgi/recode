@@ -1,0 +1,22 @@
+{
+  "name": "Recode — 깨진 글 복원 판정",
+  "short_name": "Recode",
+  "description": "깨진 한글의 손상 유형을 가리고 되살릴 수 있는 글자는 UTF-8로 되돌립니다. 되살릴 수 없는 손실은 줄 단위로 남깁니다.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f5f2e9",
+  "theme_color": "#22304d",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
